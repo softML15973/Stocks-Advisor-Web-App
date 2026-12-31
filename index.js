@@ -1,5 +1,23 @@
 import { dates } from '/utils/dates'
 import OpenAI from "openai"
+import { CONFIG } from './config'
+
+const openai = new OpenAI({
+    apiKey : CONFIG.OPENAI_API_KEY,
+    dangerouslyAllowBrowser : true,
+    temperature : 1
+})
+
+const messages = [
+    {
+        role : "system",
+        content : "You are an expert stocks investment advisor. Your response must be in the HTML format so I can use it directly inside a <p> element."
+    },
+    {
+        role : "user",
+        content : "Based on the following stocks data of the past 3 days, tell me if its safe to invest in those stocks or not:\n"
+    }
+]
 
 const tickersArr = []
 
@@ -42,7 +60,7 @@ async function fetchStockData() {
     loadingArea.style.display = 'flex'
     try {
         const stockData = await Promise.all(tickersArr.map(async (ticker) => {
-            const url = `https://api.polygon.io/v2/aggs/ticker/${ticker}/range/1/day/${dates.startDate}/${dates.endDate}?apiKey=${process.env.POLYGON_API_KEY}`
+            const url = `https://api.polygon.io/v2/aggs/ticker/${ticker}/range/1/day/${dates.startDate}/${dates.endDate}?apiKey=${CONFIG.POLYGON_API_KEY}`
             const response = await fetch(url)
             const data = await response.text()
             const status = await response.status
@@ -53,7 +71,20 @@ async function fetchStockData() {
                 loadingArea.innerText = 'There was an error fetching stock data.'
             }
         }))
-        fetchReport(stockData.join(''))
+        const validStocks = stockData.every(stock=>{
+          if(JSON.parse(stock).queryCount > 0){
+            return true;
+          }
+          else{
+            return false;
+          }
+        });
+        if(validStocks){
+            fetchReport(stockData.join(''));
+        }
+        else{
+            throw "One or more stock tickers are invalid";
+        }
     } catch(err) {
         loadingArea.innerText = 'There was an error fetching stock data.'
         console.error('error: ', err)
@@ -62,6 +93,16 @@ async function fetchStockData() {
 
 async function fetchReport(data) {
     console.log(data)
+    try {
+        messages[1].content += data;
+        const response = await openai.chat.completions.create({
+            model : "gpt-6-luna",
+            messages
+        });
+        renderReport(response.choices[0].message.content);
+    } catch (error) {
+        console.error(error);
+    }
 /** 
  * Challenge:
  * 1. Use the OpenAI API to generate a report advising 
@@ -79,6 +120,6 @@ function renderReport(output) {
     const outputArea = document.querySelector('.output-panel')
     const report = document.createElement('p')
     outputArea.appendChild(report)
-    report.textContent = output
+    report.innerHTML = output
     outputArea.style.display = 'flex'
 }
